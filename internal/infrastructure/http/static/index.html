@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telos — дашборд</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1c2330; --muted: #6b7686;
+    --line: #e4e8ee; --accent: #2563eb; --green: #16a34a; --red: #dc2626; --yellow: #d97706;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+           padding: 20px 24px 8px; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .3px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  input[type=date] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+                     background: var(--card); color: var(--ink); font: inherit; }
+  button { padding: 6px 14px; border: 0; border-radius: 8px; background: var(--accent);
+           color: #fff; font: inherit; cursor: pointer; }
+  main { display: grid; gap: 16px; padding: 12px 24px 32px; max-width: 1080px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 18px 20px; }
+  .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--muted);
+             text-transform: uppercase; letter-spacing: .8px; }
+  #error { display: none; border-color: var(--red); color: var(--red); }
+  /* Панель C */
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+  .metric .v { font-size: 24px; font-weight: 600; }
+  .metric .k { color: var(--muted); font-size: 13px; }
+  .rho-good { color: var(--green); } .rho-bad { color: var(--red); }
+  /* Таблицы */
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-top: 1px solid var(--line);
+           white-space: nowrap; }
+  th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px;
+       border-top: 0; }
+  td.num, th.num { text-align: right; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; min-width: 90px; }
+  .bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  .bar > i.over { background: var(--red); }
+  .muted { color: var(--muted); }
+  .empty { color: var(--muted); font-style: italic; padding: 4px 0; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Telos</h1>
+  <span class="sub">панели C → A → B · счёт №1</span>
+  <div class="controls">
+    <label class="muted" for="asof">на дату</label>
+    <input type="date" id="asof">
+    <button id="reload">Обновить</button>
+  </div>
+</header>
+<main>
+  <div id="error" class="card"></div>
+
+  <section class="card" id="panel-c">
+    <h2>C · Итог и запас прочности</h2>
+    <div class="metrics" id="c-metrics"></div>
+  </section>
+
+  <section class="card" id="panel-a">
+    <h2>A · Бюджеты свободных категорий</h2>
+    <div id="a-body"></div>
+  </section>
+
+  <section class="card">
+    <h2>B · Цели</h2>
+    <div id="b-goals"></div>
+  </section>
+  <section class="card">
+    <h2>B · Подписки</h2>
+    <div id="b-subs"></div>
+  </section>
+  <section class="card">
+    <h2>B · Долги</h2>
+    <div id="b-debts"></div>
+  </section>
+  <section class="card">
+    <h2>B · Мне должны</h2>
+    <div id="b-receivables"></div>
+  </section>
+  <section class="card">
+    <h2>B · Ожидаемые поступления</h2>
+    <div id="b-expected"></div>
+  </section>
+</main>
+
+<script>
+const ACCOUNT = 1;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g,
+  ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+const lamp = s => ({green:'🟢', yellow:'🟡', red:'🔴'}[s] || s);
+
+function query() {
+  const asof = $('asof').value;
+  return `?account=${ACCOUNT}` + (asof ? `&as_of=${asof}` : '');
+}
+
+// Токен API (если сервер запущен с TELOS_API_TOKEN): открыть страницу как /?token=...
+const TOKEN = new URLSearchParams(location.search).get('token');
+
+async function getJSON(path) {
+  const resp = await fetch(path + query(),
+    TOKEN ? {headers: {Authorization: `Bearer ${TOKEN}`}} : undefined);
+  const body = await resp.json();
+  if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+  return body;
+}
+
+function metric(k, v, cls = '') {
+  return `<div class="metric"><div class="v ${cls}">${v}</div><div class="k">${k}</div></div>`;
+}
+
+function renderC(c) {
+  const rhoCls = c.rho >= 1 ? 'rho-good' : 'rho-bad';
+  $('c-metrics').innerHTML =
+    metric('коэффициент достатка ρ', c.rho.toFixed(2), rhoCls) +
+    metric('свободно всего', esc(c.free_pool)) +
+    metric('свободно в день', esc(c.per_day)) +
+    metric('профицит', esc(c.surplus)) +
+    metric('Age of Money', c.aom_days > 0 ? c.aom_days.toFixed(0) + ' дн.' : '—');
+}
+
+function renderA(a) {
+  if (!a.categories.length) {
+    $('a-body').innerHTML = '<div class="empty">Свободных категорий нет — заведите категории с necessity &lt; ν*.</div>';
+    return;
+  }
+  const rows = a.categories.map(c => {
+    const pct = c.budget_kopecks > 0 ? Math.min(100, 100 * c.spent_kopecks / c.budget_kopecks) : 100;
+    const over = c.spent_kopecks > c.budget_kopecks;
+    return `<tr>
+      <td>${esc(c.name)}</td>
+      <td class="num muted">${esc(c.rc)}</td>
+      <td class="num">${esc(c.budget)}</td>
+      <td class="num">${esc(c.spent)}</td>
+      <td><div class="bar"><i class="${over ? 'over' : ''}" style="width:${pct}%"></i></div></td>
+      <td class="num"><b>${esc(c.daily_allowance)}</b></td>
+    </tr>`;
+  }).join('');
+  $('a-body').innerHTML = `<table>
+    <tr><th>Категория</th><th class="num">Норма R</th><th class="num">Бюджет A</th>
+        <th class="num">Потрачено</th><th>Прогресс</th><th class="num">Можно/день</th></tr>
+    ${rows}</table>`;
+}
+
+function renderGoals(goals) {
+  if (!goals.length) { $('b-goals').innerHTML = '<div class="empty">Целей нет.</div>'; return; }
+  const rows = goals.map(g => `<tr>
+    <td>${lamp(g.status)} ${esc(g.name)} ${g.is_cushion ? '<span class="pill">подушка</span>' : ''}</td>
+    <td class="num">${esc(g.accumulated)}</td>
+    <td class="num muted">из ${esc(g.target)}</td>
+    <td class="num muted">план ${esc(g.plan)}</td>
+    <td class="num">Δ ${esc(g.delta)}</td>
+  </tr>`).join('');
+  $('b-goals').innerHTML = `<table>${rows}</table>`;
+}
+
+function renderSubs(subs) {
+  if (!subs.length) { $('b-subs').innerHTML = '<div class="empty">Подписок с платежами нет.</div>'; return; }
+  const rows = subs.map(s => `<tr>
+    <td>${s.covered ? '🟢' : '🔴'} ${esc(s.name)} ${s.remind ? '🔔' : ''}</td>
+    <td class="num">${esc(s.amount)}</td>
+    <td class="muted">спишется ${esc(s.next_due)}</td>
+    <td class="num muted">${s.days_until >= 0 ? 'через ' + s.days_until + ' дн.' : 'просрочено на ' + (-s.days_until) + ' дн.'}</td>
+  </tr>`).join('');
+  $('b-subs').innerHTML = `<table>${rows}</table>`;
+}
+
+function renderDebts(debts) {
+  if (!debts.length) { $('b-debts').innerHTML = '<div class="empty">Долгов нет.</div>'; return; }
+  const rows = debts.map(d => `<tr>
+    <td>${lamp(d.status)} ${esc(d.creditor)} ${d.remind ? '🔔' : ''}</td>
+    <td class="num">${esc(d.owed)}</td>
+    <td class="muted">${d.has_maturity ? 'план ' + esc(d.plan) + ', Δ ' + esc(d.delta) : 'дата возврата не назначена'}</td>
+  </tr>`).join('');
+  $('b-debts').innerHTML = `<table>${rows}</table>`;
+}
+
+function renderReceivables(rs) {
+  if (!rs.length) { $('b-receivables').innerHTML = '<div class="empty">Дебиторки нет.</div>'; return; }
+  const rows = rs.map(r =>
+    `<tr><td>${esc(r.debtor)}</td><td class="num">${esc(r.outstanding)}</td>
+     <td class="muted">не свободные деньги</td></tr>`).join('');
+  $('b-receivables').innerHTML = `<table>${rows}</table>`;
+}
+
+function renderExpected(es) {
+  if (!es.length) { $('b-expected').innerHTML = '<div class="empty">Ожидаемых поступлений нет.</div>'; return; }
+  const rows = es.map(e => `<tr>
+    <td>${esc(e.name)}</td><td class="num">${esc(e.expected_amount)}</td>
+    <td class="muted">${esc(e.expected_on)} (через ${e.days_until} дн.)</td>
+    <td class="muted">в баланс не входит</td>
+  </tr>`).join('');
+  $('b-expected').innerHTML = `<table>${rows}</table>`;
+}
+
+async function load() {
+  $('error').style.display = 'none';
+  try {
+    const [dash, b] = await Promise.all([getJSON('/api/dashboard'), getJSON('/api/commitments')]);
+    renderC(dash.panel_c);
+    renderA(dash.panel_a);
+    renderGoals(b.goals);
+    renderSubs(b.subscriptions);
+    renderDebts(b.debts);
+    renderReceivables(b.receivables);
+    renderExpected(b.expected_incomes);
+  } catch (e) {
+    $('error').textContent = 'Ошибка: ' + e.message;
+    $('error').style.display = 'block';
+  }
+}
+
+$('reload').addEventListener('click', load);
+$('asof').addEventListener('change', load);
+load();
+</script>
+</body>
+</html>

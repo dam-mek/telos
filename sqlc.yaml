@@ -1,0 +1,19 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/infrastructure/repository/queries"
+    gen:
+      go:
+        package: "sqlcgen"
+        out: "internal/infrastructure/repository/sqlcgen"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true
+        overrides:
+          # numeric(12,2) ₽ → копейки int64 через кодек pgmoney.Money (Scan/Value на pgtype).
+          - db_type: "pg_catalog.numeric"
+            go_type:
+              import: "telos/internal/infrastructure/repository/pgmoney"
+              package: "pgmoney"
+              type: "Money"

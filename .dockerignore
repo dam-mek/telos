@@ -1,0 +1,8 @@
+.git
+.idea
+.claude
+*.png
+*.md
+.env
+.env.*
+telos-backup-*.yaml

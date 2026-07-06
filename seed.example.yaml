@@ -1,0 +1,159 @@
+# seed.example.yaml — демо-данные Telos (по мотивам манифеста §12 и числового примера §9).
+#
+# Формат одинаков для сида и бэкапа:
+#   go run ./cmd/telos-seed -file seed.example.yaml          # посеять в пустую БД
+#   go run ./cmd/telos-seed -file seed.example.yaml -reset   # стереть данные и посеять заново
+#   go run ./cmd/telos-dump                                  # выгрузить текущую БД в такой же файл
+#
+# Правила:
+#   - деньги в РУБЛЯХ (можно с копейками: 1234.56);
+#   - даты YYYY-MM-DD;
+#   - ссылки по ИМЕНАМ (подкатегория у траты, теги), имена подкатегорий уникальны глобально;
+#   - платежи/взносы/возвраты вложены внутрь своей подписки/цели/займа/долга;
+#   - снапшот ссылается на период по его number.
+
+account:
+  name: Основной
+  currency: RUB
+  description: единственный счёт (|𝒜|=1)
+
+# Спринты L=14 дней, заведены до конца 2026 — операции привязываются к периодам по дате.
+periods:
+  - {number: 1,  starts_on: 2026-06-15, ends_on: 2026-06-28}
+  - {number: 2,  starts_on: 2026-06-29, ends_on: 2026-07-12}
+  - {number: 3,  starts_on: 2026-07-13, ends_on: 2026-07-26}
+  - {number: 4,  starts_on: 2026-07-27, ends_on: 2026-08-09}
+  - {number: 5,  starts_on: 2026-08-10, ends_on: 2026-08-23}
+  - {number: 6,  starts_on: 2026-08-24, ends_on: 2026-09-06}
+  - {number: 7,  starts_on: 2026-09-07, ends_on: 2026-09-20}
+  - {number: 8,  starts_on: 2026-09-21, ends_on: 2026-10-04}
+  - {number: 9,  starts_on: 2026-10-05, ends_on: 2026-10-18}
+  - {number: 10, starts_on: 2026-10-19, ends_on: 2026-11-01}
+  - {number: 11, starts_on: 2026-11-02, ends_on: 2026-11-15}
+  - {number: 12, starts_on: 2026-11-16, ends_on: 2026-11-29}
+  - {number: 13, starts_on: 2026-11-30, ends_on: 2026-12-13}
+  - {number: 14, starts_on: 2026-12-14, ends_on: 2026-12-27}
+
+# Стартовый баланс задаётся снапшотом (§2.1): сверенный банковский баланс на конец периода 1.
+snapshots:
+  - {period: 1, balance: 37000}
+
+# necessity ≥ 50 (ν* из params.yaml) → необходимое (защищается через Q_нужн);
+# ниже — свободное (панель A). carry: reset | rollover (§6).
+expense_categories:
+  - name: Аренда
+    necessity: 100
+    carry: reset
+    subcategories: [Аренда квартиры]
+  - name: Еда
+    necessity: 90
+    carry: reset
+    subcategories: [Продукты, Доставка]
+  - name: Бытовое
+    necessity: 80
+    carry: reset
+    subcategories: [Бытовая химия]
+  - name: Мебель
+    necessity: 70
+    carry: reset
+    subcategories: [Мебель]
+  - name: Транспорт
+    necessity: 40
+    carry: reset
+    subcategories: [Такси]
+  - name: Кафе
+    necessity: 30
+    carry: reset
+    subcategories: [Кафе]
+  - name: Развлечения
+    necessity: 20
+    carry: rollover
+    subcategories: [Кино]
+  - name: Прочее
+    necessity: 10
+    carry: reset
+    subcategories: [Прочее]
+
+tags: [Турция 2025, Ремонт, С Васей, На себя, На друзей]
+
+# Журнал трат. Период 1 задаёт нормы §9: Q_нужн = 18200 (аренда 10000 + еда 6000 + бытовое 2200),
+# свободные R_c: транспорт 4000, кафе 5000, развлечения 6000, прочее 3000.
+expenses:
+  # ── период 1 (история для квантилей)
+  - {date: 2026-06-16, amount: 10000, subcategory: Аренда квартиры}
+  - {date: 2026-06-18, amount: 5000,  subcategory: Продукты}
+  - {date: 2026-06-19, amount: 4000,  subcategory: Такси}
+  - {date: 2026-06-20, amount: 1000,  subcategory: Доставка}
+  - {date: 2026-06-21, amount: 2200,  subcategory: Бытовая химия}
+  - {date: 2026-06-22, amount: 5000,  subcategory: Кафе}
+  - {date: 2026-06-23, amount: 6000,  subcategory: Кино}
+  - {date: 2026-06-24, amount: 3000,  subcategory: Прочее}
+  # ── период 2 (текущие траты, «Потрачено» из §9)
+  - {date: 2026-06-30, amount: 1500,  subcategory: Такси}
+  - {date: 2026-07-01, amount: 3000,  subcategory: Продукты}
+  - {date: 2026-07-01, amount: 2000,  subcategory: Кино, tags: [С Васей]}
+  - {date: 2026-07-02, amount: 2500,  subcategory: Кафе}
+  - {date: 2026-07-03, amount: 500,   subcategory: Прочее}
+
+# Вид дохода — структурный (§2.5): permanent с прогнозом (expected_*), variable без.
+income_categories:
+  - name: Работа
+    permanent:
+      - {name: Зарплата, expected_on: 2026-07-12, expected_amount: 90000}
+  - name: Бонусы
+    variable:
+      - {name: Кэшбэк}
+      - {name: Подарки}
+
+# Факт дохода попадает в permanent_incomes или variable_incomes по ветке подкатегории.
+incomes:
+  - {date: 2026-06-28, amount: 90000, subcategory: Зарплата}
+  - {date: 2026-07-01, amount: 250,   subcategory: Кэшбэк}
+
+# Подушка = цель без deadline; её target = cover_sprints · Q_нужн = 6 · 18200 = 109200 (C1).
+goals:
+  - name: MacBook
+    target: 100000
+    created_at: 2026-04-12
+    deadline: 2026-09-29
+    contributions:
+      - {date: 2026-05-25, amount: 15000}
+      - {date: 2026-06-24, amount: 5000}
+  - name: Непредвиденное
+    target: 109200
+    created_at: 2026-04-12
+    contributions:
+      - {date: 2026-05-30, amount: 15000}
+      - {date: 2026-06-14, amount: 15000}
+
+# Все подписки в v0.3.1 — absorb; ближайшее списание τ_u = последний платёж + period (§2.7).
+subscriptions:
+  - name: Яндекс Плюс
+    amount: 399
+    period: P1M
+    payments:
+      - {date: 2026-06-06, amount: 399}   # → следующее списание 2026-07-06
+  - name: Облако
+    amount: 300
+    period: P1M
+    payments:
+      - {date: 2026-06-09, amount: 300}   # → следующее списание 2026-07-09
+  - name: ДР мамы
+    amount: 8000
+    period: P1Y
+    payments:
+      - {date: 2025-09-15, amount: 8000}
+  - name: Новый год
+    amount: 20000
+    period: P1Y
+    payments:
+      - {date: 2025-12-20, amount: 20000}
+
+# Я дал в долг (отток; out = amount − Σ возвратов → панель B «мне должны»).
+loans:
+  - date: 2026-06-21
+    amount: 3000
+    debtor: Вася
+
+# Я взял в долг (приток + обязательство owed; выплаты защищаются как F_долг к maturity_date).
+borrowed_money: []

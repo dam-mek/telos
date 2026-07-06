@@ -1,0 +1,259 @@
+Project project_name {
+  database_type: 'PostgreSQL'
+  Note: 'Бабломёт схема данных. C4: все денежные колонки (amount, expected_amount) имеют CHECK > 0 в SQL — см. migrations/00001_init.sql.'
+}
+
+
+// ACCOUNTS
+
+Ref: account_snapshots.account_id > accounts.id
+Ref: account_snapshots.period_id  > periods.id
+
+Table accounts {
+  id          integer [pk, increment]
+  name        varchar [not null]
+  currency    varchar [not null, default: 'RUB']
+  description text    [null]
+}
+
+Table account_snapshots {
+  id         integer       [pk, increment]
+  account_id integer       [not null]
+  period_id  integer       [not null]  // спринт, по итогам которого снят снапшот
+  balance    decimal(12,2) [not null]  // подтверждённый баланс на ends_on периода
+  indexes { (account_id, period_id) [unique] }  // C3: один снапшот на пару счёт-период (set_notation §4.5)
+}
+
+Table periods {  // спринты (L=14); операции собираются по дате
+  id        integer [pk, increment]
+  number    integer [not null]
+  starts_on date    [not null]
+  ends_on   date    [not null]
+}
+
+// INCOMES
+
+Ref: permanent_income_subcategories.income_category_id > income_categories.id
+Ref: variable_income_subcategories.income_category_id  > income_categories.id
+Ref: permanent_incomes.income_subcategory_id           > permanent_income_subcategories.id
+Ref: variable_incomes.income_subcategory_id            > variable_income_subcategories.id
+Ref: debt_repayments.borrowed_money_id                 > borrowed_money.id
+
+Table income_categories {
+  id          integer [pk, increment]
+  name        varchar [not null]
+  description text    [null]
+}
+
+Table permanent_income_subcategories {  // постоянные доходы (зарплата, аренда от жильцов, ...)
+  id                 integer       [pk, increment]
+  income_category_id integer       [not null]
+  name               varchar       [not null]
+  expected_on        date          [not null]  // ожидаемая дата поступления
+  expected_amount    decimal(12,2) [not null]  // ожидаемая сумма
+  description        text          [null]
+}
+
+Table variable_income_subcategories {  // переменные доходы (кэшбэк, бонусы, подарки, ...)
+  id                 integer [pk, increment]
+  income_category_id integer [not null]
+  name               varchar [not null]
+  description        text    [null]
+}
+
+Table permanent_incomes {
+  id                    integer       [pk, increment]
+  income_subcategory_id integer       [not null]
+  date                  date          [not null]   // фактическая дата поступления
+  amount                decimal(12,2) [not null]   // CHECK > 0 (в SQL)
+  description           text          [null]
+}
+
+Table variable_incomes {
+  id                    integer       [pk, increment]
+  income_subcategory_id integer       [not null]
+  date                  date          [not null]
+  amount                decimal(12,2) [not null]   // CHECK > 0 (в SQL)
+  description           text          [null]
+}
+
+Table borrowed_money {  // я взял в долг; owed = amount - SUM(debt_repayments)
+  id            integer       [pk, increment]
+  date          date          [not null]
+  amount        decimal(12,2) [not null]
+  creditor      varchar       [not null]  // от кого взял
+  maturity_date date          [null]  // дата возврата
+  description   text          [null]
+}
+
+Table debt_repayments {  // я возвращаю взятый долг (отток)
+  id                integer       [pk, increment]
+  borrowed_money_id integer       [not null]
+  date              date          [not null]
+  amount            decimal(12,2) [not null]
+}
+
+// EXPENSES
+
+Ref: expense_subcategories.expense_category_id > expense_categories.id
+Ref: expense_tags.expense_id                   > expenses.id
+Ref: expense_tags.tag_id                       > tags.id
+Ref: loan_repayments.loan_id                   > loans.id
+Ref: expenses.expense_subcategory_id           > expense_subcategories.id
+Ref: subscription_payments.subscription_id     > subscriptions.id
+Ref: goal_contributions.goal_id                > goals.id
+
+Table expense_categories {
+  id          integer [pk, increment]
+  name        varchar [not null]
+  necessity   integer [not null]
+  carry       varchar [not null, default: 'reset']  // C2: reset | rollover — на уровне категории (бюджет §6)
+  description text    [null]
+}
+
+Table expense_subcategories {
+  id                  integer [pk, increment]
+  expense_category_id integer [not null]
+  name                varchar [not null]
+  description         text    [null]
+}
+
+Table tags {
+  id          integer [pk, increment]
+  name        varchar [not null]
+  description text    [null]
+}
+
+Table expense_tags {  // Теги M:N к тратам
+  expense_id integer [not null]
+  tag_id     integer [not null]
+  indexes { (expense_id, tag_id) [pk] }
+}
+
+Table subscriptions {
+  id          integer       [pk, increment]
+  name        varchar       [not null]
+  amount      decimal(12,2) [not null]
+  period      varchar       [not null]  // ISO-8601, напр. P1M; дата — из subscription_payments
+  description text          [null]
+}
+
+Table goals {
+  id          integer       [pk, increment]
+  name        varchar       [not null]
+  target      decimal(12,2) [not null]
+  created_at  date          [not null]
+  deadline    date          [null]
+  closed_at   date          [null]
+  description text          [null]
+}
+
+Table loans {
+  id          integer       [pk, increment]
+  date        date          [not null]
+  amount      decimal(12,2) [not null]
+  debtor      varchar       [not null]
+  description text          [null]
+}
+
+Table loan_repayments {
+  id      integer       [pk, increment]
+  loan_id integer       [not null]
+  date    date          [not null]
+  amount  decimal(12,2) [not null]
+}
+
+
+Table expenses {
+  id                     integer       [pk, increment]
+  expense_subcategory_id integer       [not null]
+  date                   date          [not null]
+  amount                 decimal(12,2) [not null]   // CHECK > 0 (в SQL)
+  description            text          [null]
+}
+
+Table subscription_payments {
+  id              integer       [pk, increment]
+  subscription_id integer       [not null]
+  date            date          [not null]
+  amount          decimal(12,2) [not null]
+}
+
+Table goal_contributions {  // накоплено = SUM(amount)
+  id      integer       [pk, increment]
+  goal_id integer       [not null]
+  date    date          [not null]
+  amount  decimal(12,2) [not null]
+}
+
+
+// TABLE GROUPS
+
+TableGroup Account [note: 'overall account config'] {
+  accounts
+  account_snapshots
+  periods
+}
+
+TableGroup Operations [note: 'all income and expense operations'] {
+  permanent_incomes
+  variable_incomes
+  expenses
+  loan_repayments
+  goal_contributions
+  debt_repayments
+  subscription_payments
+}
+
+TableGroup Categories [note: 'all income and expense categories'] {
+  expense_categories
+  expense_subcategories
+  income_categories
+  permanent_income_subcategories
+  variable_income_subcategories
+}
+
+TableGroup Tags {
+  tags
+  expense_tags
+}
+
+TableGroup Configs [note: 'all configs'] {
+  loans
+  goals
+  borrowed_money
+  subscriptions
+}
+
+
+// —— VIEW all_outflows (в SQL при реализации)
+// O = E ⊔ B ⊔ K ⊔ L ⊔ W
+// CREATE VIEW all_outflows AS
+//   SELECT id, date, amount, 'expense'     AS kind FROM expenses
+//   UNION ALL
+//   SELECT id, date, amount, 'subscription'        FROM subscription_payments
+//   UNION ALL
+//   SELECT id, date, amount, 'goal'                FROM goal_contributions
+//   UNION ALL
+//   SELECT id, date, amount, 'loan'                FROM loans
+//   UNION ALL
+//   SELECT id, date, amount, 'debt_repayment'      FROM debt_repayments;
+
+// —— VIEW all_inflows (в SQL при реализации)
+// F = Ip ⊔ Iv ⊔ R ⊔ D
+// Примечание: borrowed_money физически увеличивает баланс (приток), но создаёт обязательство owed(d) — см. set_notation_mapping §3.
+// CREATE VIEW all_inflows AS
+//   SELECT id, date, amount, 'permanent_income' AS kind FROM permanent_incomes
+//   UNION ALL
+//   SELECT id, date, amount, 'variable_income'          FROM variable_incomes
+//   UNION ALL
+//   SELECT id, date, amount, 'loan_repayment'           FROM loan_repayments
+//   UNION ALL
+//   SELECT id, date, amount, 'borrowed'                 FROM borrowed_money;
+
+// —— Расчёт баланса счёта на дату t (псевдокод)
+// snap  := последний account_snapshots WHERE account_id=a AND period.ends_on <= t
+// b(t)  := snap.balance
+//         + SUM(inflows  WHERE account_id=a AND date > snap_date AND date <= t)
+//         - SUM(outflows WHERE account_id=a AND date > snap_date AND date <= t)
+// Если снапшотов нет, то ошибка.

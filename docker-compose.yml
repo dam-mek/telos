@@ -1,0 +1,56 @@
+# Telos на VPS: PostgreSQL + API + Telegram-бот (PLAN_UI_DEPLOY §4).
+# API наружу НЕ публикуется: порт привязан к 127.0.0.1 VPS (дашборд — через ssh-туннель),
+# бот ходит к API по внутренней docker-сети. Секреты — в .env (см. .env.example).
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: telos
+      POSTGRES_USER: telos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задай в .env}
+    volumes:
+      - telos-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U telos -d telos"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  migrate:
+    build: .
+    command: goose -dir /app/migrations postgres "postgres://telos:${POSTGRES_PASSWORD:?}@db:5432/telos?sslmode=disable" up
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: no
+
+  api:
+    build: .
+    command: telos-api
+    environment:
+      DATABASE_URL: host=db port=5432 user=telos password=${POSTGRES_PASSWORD:?} dbname=telos sslmode=disable
+      TELOS_API_TOKEN: ${TELOS_API_TOKEN:-}
+      TELOS_ADDR: ":8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  bot:
+    build: .
+    command: telos-bot
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?задай в .env}
+      TELOS_CHAT_ID: ${TELOS_CHAT_ID:?задай в .env}
+      TELOS_API_URL: http://api:8080
+      TELOS_API_TOKEN: ${TELOS_API_TOKEN:-}
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  telos-pgdata: {}

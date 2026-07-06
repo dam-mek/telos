@@ -1,0 +1,33 @@
+# Секреты
+.env
+.env.*
+!.env.example
+
+# Бэкапы БД
+telos-backup-*.yaml
+backups/
+
+# Собранные бинари (только в корне; cmd/telos-*/ — исходники, они в git)
+/telos-api
+/telos-bot
+/telos-dump
+/telos-seed
+*.exe
+
+# Go
+*.test
+*.out
+vendor/
+
+# IDE
+.idea/
+.vscode/
+
+# Claude Code
+.claude/settings.local.json
+DEPLOY.md
+PLAN_UI_DEPLOY.md
+PLAN.md
+
+# пикчи мемы
+*.png
